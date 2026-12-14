@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 明文规则文件由用户自己用 extract-ini 导出，不入库
+rulesmd.ini
+artmd.ini
+aimd.ini
+ini/
+iniout/
+
+# 游戏资源
+*.mix
+*.shp
+*.vxl
+*.hva
+*.pal
+*.tmp
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

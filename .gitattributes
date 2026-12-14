@@ -1,0 +1,16 @@
+# 联机时 rules_digest 必须逐字节一致，所以换行符要固定。
+# mod/ 下的 ini 强制 LF：CRLF 与 LF 会让摘要不同，双方无法开局。
+* text=auto eol=lf
+
+*.ini text eol=lf
+*.py  text eol=lf
+
+# Windows 批处理必须是 CRLF，否则 cmd 解析会出问题
+*.bat text eol=crlf
+
+# 二进制资源
+*.pcx binary
+*.shp binary
+*.vxl binary
+*.hva binary
+*.mix binary
