@@ -5,20 +5,22 @@
 规则以「薄补丁」形式叠加在原版之上，不修改、不替换任何游戏原文件。
 
 ```
-中国可造 127 项  ←  原版最多 80 项（法国/德国/英国）
+中国可造 119 项  ←  原版最多 79 项（法国/德国/英国）
 ```
 
 | 国家 | 可造条目 |
 |---|---|
-| 美国 | 79 |
-| 法国 / 德国 / 英国 | 80 |
-| 苏俄 / 利比亚 / 伊拉克 / 古巴 | 78 |
-| 尤里 | 73 |
-| **中国** | **127** |
+| 美国 | 78 |
+| 法国 / 德国 / 英国 | 79 |
+| 苏俄 / 利比亚 / 伊拉克 / 古巴 | 76 |
+| 尤里 | 72 |
+| **中国** | **119** |
 
-127 就是原版 10 国可造集合的并集——一个不落。
+119 就是原版 10 国可造集合的并集（去掉了同名变体，见下文）。
 
-分类：建筑 30 / 防御 23 / 步兵 31 / 载具 41 / 飞行器 2。谭雅、火箭飞行兵、英国狙击手、磁暴步兵、天启坦克、光棱坦克、基洛夫空艇、尤里改、心灵控制器、基因突变器全在里面。
+分类：建筑 28 / 防御 23 / 步兵 25 / 载具 41 / 飞行器 2。谭雅、火箭飞行兵、英国狙击手、磁暴步兵、天启坦克、光棱坦克、基洛夫空艇、尤里改、心灵控制器、基因突变器全在里面。
+
+> 统计口径：`TechLevel` 在 1–10 之间（正常对局能造出来的）。`TechLevel=-1` 的建造厂只能靠基地车展开；`TechLevel>10` 的条目（如 `LUNR` 月球兵）到不了，不计入。
 
 ---
 
@@ -30,7 +32,7 @@
 mod/
   mod.ini          [Files] Rules=my-root.ini
   my-root.ini      [#include] 0=rulesmd.ini  1=my-patch.ini
-  my-patch.ini     225 个段落，全部改动都在这里
+  my-patch.ini     218 个段落，全部改动都在这里
   strings.ini      国家中文名
   chinaflag.pcx    国旗
 ```
@@ -79,9 +81,55 @@ Nod=Russians,Africans,Confederation,Arabs,China    ; 不加这行，国家选择
 Owner=British,French,Germans,Americans,Alliance,China
 ```
 
-中性建筑、平民单位、战役专用条目不会被顺手放开——生成脚本只处理 Owner 里出现过原版 10 国的段落。共 222 条 `Owner` + 13 条 `RequiredHouses`（英国狙击手、法国巨炮这类国家专属条目走的是 `RequiredHouses`）。
+中性建筑、平民单位、战役专用条目不会被顺手放开——生成脚本只处理 Owner 里出现过原版 10 国的段落。共 215 条 `Owner` + 10 条 `RequiredHouses`（英国狙击手、法国巨炮这类国家专属条目走的是 `RequiredHouses`）。
 
-### 4. 为什么一个国家能解锁三个阵营
+### 4. 建造厂前置要改成「任一建造厂即可」
+
+光追加 Owner 是不够的。原版每个阵营的建筑都把**自家建造厂写死在 `Prerequisite=` 里**：
+
+```ini
+[NAHAND]   ; 苏军兵营
+Prerequisite=POWER,NACNST
+
+[NATECH]   ; 苏军作战实验室
+Prerequisite=NAWEAP,RADAR,NACNST
+
+[NANRCT]   ; 核电站
+Prerequisite=NATECH,NACNST
+```
+
+中国开局只有盟军建造厂 `GACNST`，而 `NACNST` / `YACNST` 是 `TechLevel=-1`、只能靠基地车展开的，于是所有苏军和尤里建筑都被卡死——连带基洛夫、天启、恐怖机器人、疯狂伊万、磁暴步兵、核电站、以及全部苏军/尤里防御设施全都造不了。
+
+补丁用 Ares 的 `Prerequisite.Lists` 把这一项换成「三座建造厂任意一座即可」：
+
+```ini
+[NAHAND]
+Owner=...,China
+Prerequisite.Lists=2
+Prerequisite.List1=POWER,GACNST
+Prerequisite.List2=POWER,YACNST
+```
+
+语义是「任意一条列表完全满足即可」：list0 仍然是原来的 `Prerequisite=`，List1 / List2 是另外两座建造厂各生成的备选。共改写 48 个建筑。
+
+对原版国家零影响：它们本来就拥有自家建造厂，list0 直接满足；而 `Owner=` 那关它们也过不了别国建筑。
+
+### 5. 同名变体只留一个
+
+原版为了让每个阵营的同一种单位说各自的语音，把它拆成了好几个内部 ID，再用 `ForbiddenHouses` 让它们互斥：
+
+| 显示名 | 内部 ID | 原版归属 |
+|---|---|---|
+| ENGINEER | `ENGINEER` | 盟军 |
+| | `SENGINEER` | 苏军 |
+| | `YENGINEER` | 尤里 |
+| ATTACK DOG | `DOG` | 盟军 |
+| | `ADOG` | 苏军 |
+| | `YDOG` / `YADOG` | 尤里 |
+
+`ForbiddenHouses` 是**排除法**：中国是新国家，不在任何一条排除名单里，照常追加 Owner 就会一次拿到 3 个工程师图标、4 个警犬图标。补丁只给中国留苏军版的 `SENGINEER` 和 `ADOG`（与 `Side=Nod` 一致），其余跳过。同理跳过了美国专属的 `AMRADR`（留给通用版 `GAAIRC`）和尤里专属的 `YADEPT`（留给通用版 `GADEPT`）。
+
+### 6. 为什么一个国家能解锁三个阵营
 
 这是整个方案能成立的关键：原版的通用前置组是「**任一成员即可**」：
 
@@ -146,7 +194,7 @@ ra2-yr-china-mod/
 ├── mod/                        ← 拷进 Mods\ 的就是这个目录
 │   ├── mod.ini
 │   ├── my-root.ini
-│   ├── my-patch.ini            225 段落，自动生成
+│   ├── my-patch.ini            218 段落，自动生成
 │   ├── strings.ini
 │   └── chinaflag.pcx
 ├── tools/
@@ -154,7 +202,7 @@ ra2-yr-china-mod/
 │   ├── count_buildable.py      统计各国可造数量 + 关键条目抽查
 │   └── gen_buildable_table.py  生成可交互清单网页
 ├── docs/
-│   └── buildable-list.html     127 条可造清单，可搜索/筛选
+│   └── buildable-list.html     119 条可造清单，可搜索/筛选
 ├── launch-yr-china.bat
 └── README.md
 ```
@@ -186,8 +234,9 @@ python tools/gen_patch.py --rules ini/rulesmd.ini --out mod/my-patch.ini
 输出：
 
 ```
-段落数: 225 | 重复段落: 无
-Owner 追加: 222 | RequiredHouses 追加: 13
+段落数: 218 | 重复段落: 无
+Owner 追加: 215 | RequiredHouses 追加: 10
+建造厂前置改写: 48 | 跳过同名变体: 7
 ```
 
 脚本末尾有段落去重自检。**这是这套改法最容易踩的坑**：同一个段落写两次，后一段会整体覆盖前一段，前面的 `Owner=` 就白加了。
@@ -221,7 +270,7 @@ vera20k.exe --probe --mod yr-china
 
 ```json
 {
-  "rules_digest": "bf580d1ed4cf9ddc96dc8eefc10c1db589c667b140140cc70f5997ce00dc21fe",
+  "rules_digest": "c557c76e15fa214b80c1a9ac1e82494f559d909009028e7ae95c131135854ebf",
   "countries": [
     {"index": 14, "name": "China", "label": "中国", "side": 1, "selectable": true}
   ],

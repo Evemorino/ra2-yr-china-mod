@@ -19,6 +19,26 @@ from collections import OrderedDict
 PLAYABLE = {"Americans", "Alliance", "French", "Germans", "British",
             "Africans", "Arabs", "Confederation", "Russians", "YuriCountry"}
 
+# 同名变体：原版为了让每个阵营的兵有各自的语音，把同一种单位拆成了好几个
+# 内部 ID，再用 ForbiddenHouses 让它们互斥。中国是新国家，不在任何
+# ForbiddenHouses 里，如果照常追加 Owner，就会一次拿到 3 个工程师、4 个警犬。
+# 这里只给中国留一个（SENGINEER / ADOG，苏军语音，与 Side=Nod 一致）。
+ALIAS_SKIP = {
+    "ENGINEER",   # 盟军工程师，留给 SENGINEER
+    "YENGINEER",  # 尤里工程师
+    "DOG",        # 盟军警犬，留给 ADOG
+    "YDOG",       # 尤里警犬
+    "YADOG",      # 尤里版盟军警犬
+    "AMRADR",     # 美国专属空军指挥部（Image=GAAIRC），留给 GAAIRC
+    "YADEPT",     # 尤里维修厂（Image=GADEPT），留给 GADEPT
+}
+
+# 三种建造厂。原版每个阵营的建筑都把自家的建造厂写死在 Prerequisite 里
+# （如 NAHAND 的 Prerequisite=POWER,NACNST），所以只有盟军建造厂的中国
+# 造不了任何苏军/尤里建筑。用 Ares 的 Prerequisite.Lists 把这一项换成
+# 「任一建造厂即可」。
+CONYARDS = ("GACNST", "NACNST", "YACNST")
+
 
 def parse(path):
     """读 INI，返回 [{段落名: 键值}]，忽略注释和空行。"""
@@ -74,9 +94,12 @@ def main():
     out["Sides"] = ["Nod=Russians,Africans,Confederation,Arabs,China"]
 
     owner_n = req_n = 0
+    conyard_n = 0
     for sec in sections:
         name = sec["__name"]
         if name in ("China", "Countries", "Sides"):
+            continue
+        if name in ALIAS_SKIP:
             continue
         for key in ("Owner", "RequiredHouses"):
             if key not in sec:
@@ -91,6 +114,25 @@ def main():
                 owner_n += 1
             else:
                 req_n += 1
+
+        # 建造厂前置改成「任一建造厂即可」。
+        # list0 仍然是原来的 Prerequisite=，另外两座建造厂各生成一条备选列表；
+        # Ares 的语义是「任意一条列表完全满足即可」。
+        prereq = sec.get("Prerequisite", "")
+        toks = [t.strip() for t in prereq.split(",") if t.strip()]
+        yard = next((t for t in toks if t.upper() in CONYARDS), None)
+        if yard is None:
+            continue
+        alts = []
+        for cy in CONYARDS:
+            if cy == yard.upper():
+                continue
+            alts.append(",".join(cy if t.upper() == yard.upper() else t for t in toks))
+        body = out.setdefault(name, [])
+        body.append(f"Prerequisite.Lists={len(alts)}")
+        for i, alt in enumerate(alts, 1):
+            body.append(f"Prerequisite.List{i}={alt}")
+        conyard_n += 1
 
     lines = [
         "; ============================================================",
@@ -114,6 +156,7 @@ def main():
     dups = {n for n in names if names.count(n) > 1}
     print(f"段落数: {len(names)} | 重复段落: {dups or '无'}")
     print(f"Owner 追加: {owner_n} | RequiredHouses 追加: {req_n}")
+    print(f"建造厂前置改写: {conyard_n} | 跳过同名变体: {len(ALIAS_SKIP)}")
     print(f"写出: {os.path.abspath(args.out)}")
 
 

@@ -92,7 +92,7 @@ tr:hover td{background:#1a1e24}
 <th style="width:60px">科技级</th><th style="width:70px">造价</th><th style="width:90px">中国</th><th>原版可造国家</th>
 </tr></thead><tbody id="tb"></tbody></table>
 </div>
-<div class="note">说明：科技级 -1 的条目（如各阵营建造厂 GACNST / NACNST / YACNST）不在表内——它们只能靠基地车展开获得，不能直接建造。中国开局拿到的是盟军基地车 AMCV，展开成盟军建造厂后即可建造表内全部条目。</div>
+<div class="note">说明：科技级 -1 的条目（如各阵营建造厂 GACNST / NACNST / YACNST）不在表内——它们只能靠基地车展开获得，不能直接建造。中国开局拿到的是盟军基地车 AMCV，展开成盟军建造厂后即可建造表内全部条目：苏军和尤里建筑原本把自家建造厂写死在 <code>Prerequisite=</code> 里，补丁用 Ares 的 <code>Prerequisite.Lists</code> 把它们改成「任一建造厂即可」。<br>同名变体已剔除：原版把工程师、警犬各拆成多套内部 ID 靠 <code>ForbiddenHouses</code> 互斥，中国只保留苏军版 <code>SENGINEER</code> 和 <code>ADOG</code>。</div>
 <script>
 const ROWS = __DATA__;
 const tb = document.getElementById('tb');
@@ -200,7 +200,8 @@ def main():
                 "cat": cat,
                 "tl": tl,
                 "cost": sec.get("Cost", ""),
-                "ok": china_ok(n),
+                # TechLevel 超过 10 的条目（如 LUNR）正常对局里到不了，按不可造算
+                "ok": china_ok(n) and tl <= 10,
                 "stock": [c for c in PLAYABLE if stock_ok(n, c)],
             })
 

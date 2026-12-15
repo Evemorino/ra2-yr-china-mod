@@ -86,11 +86,12 @@ def main():
         if tl < 0 or not own(n):
             continue
         total += 1
-        if china_ok(n):
+        # TechLevel 超过 10 的条目正常对局到不了，不算进可造数
+        if china_ok(n) and tl <= 10:
             china.append(n)
             per_country["China"] += 1
         for c in PLAYABLE:
-            if stock_ok(n, c):
+            if stock_ok(n, c) and tl <= 10:
                 per_country[c] += 1
 
     print(f"可建造条目总数（TechLevel>=0 且有 Owner）: {total}")
