@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """生成 my-patch.ini —— 尤里的复仇「中国全阵营」补丁层。
 
-从明文 rulesmd.ini 出发，给每个带 Owner= / RequiredHouses= 的段落追加 China，
-再写出新建国家所需的 [China] / [Countries] / [Sides] 三个段落。
+从明文 rulesmd.ini 出发：
+  * 新建国家 China（[China] / [Countries] / [Sides]）；
+  * 想给中国的条目：在 Owner= / RequiredHouses= 里追加 China；
+  * 不想给中国的条目：在 ForbiddenHouses= 里追加 China；
+  * 通用基础建筑只留苏军一套，兵种前置改写成通用前置组；
+  * 中国单独一座「空军指挥部」CHINAAIR（雷达 + 伞兵 + 侦察机 + 造飞机）。
 
 用法:
     python gen_patch.py --rules rulesmd.ini --out ../mod/my-patch.ini
@@ -19,41 +23,59 @@ from collections import OrderedDict
 PLAYABLE = {"Americans", "Alliance", "French", "Germans", "British",
             "Africans", "Arabs", "Confederation", "Russians", "YuriCountry"}
 
-# 同名变体：原版为了让每个阵营的兵有各自的语音，把同一种单位拆成了好几个
-# 内部 ID，再用 ForbiddenHouses 让它们互斥。中国是新国家，不在任何
-# ForbiddenHouses 里，如果照常追加 Owner，就会一次拿到 3 个工程师、4 个警犬。
-# 这里只给中国留一个（SENGINEER / ADOG，苏军语音，与 Side=Nod 一致）。
-ALIAS_SKIP = {
-    "ENGINEER",   # 盟军工程师，留给 SENGINEER
+# ---------------------------------------------------------------------------
+# 关键：引擎判定「某国能不能造」的真实规则（VERA20K 与原版 YR 一致）
+#   CanBuild 只看 TechLevel / RequiredHouses / ForbiddenHouses / 前置链，
+#   完全不读 Owner=；Owner= 只在 FindFactory 里用来判断
+#   「产品 Owner」与「生产它的工厂建筑 Owner」有没有交集。
+# 所以：
+#   想给中国  → 把 China 加进 Owner=（有 RequiredHouses 的一并加）即可；
+#   不想给中国 → 光「不加 Owner」没用（工厂建筑 Owner 里本来就有苏/盟/尤的国家，
+#                交集仍然非空），必须把 China 加进 ForbiddenHouses= 才挡得住。
+# ---------------------------------------------------------------------------
+FORBID_CHINA = {
+    # ---- 同名变体：同一种单位被原版拆成多份（不同语音/不同阵营），只留一个 ----
+    "SENGINEER",  # 苏军工程师，留 ENGINEER
     "YENGINEER",  # 尤里工程师
-    "DOG",        # 盟军警犬，留给 ADOG
+    "ADOG",       # 盟军警犬，留 DOG
     "YDOG",       # 尤里警犬
     "YADOG",      # 尤里版盟军警犬
-    "AMRADR",     # 美国专属空军指挥部（Image=GAAIRC），留给 GAAIRC
-    "YADEPT",     # 尤里维修厂（Image=GADEPT），留给 GADEPT
+    "SMCV",       # 苏军基地车，留 AMCV（与中国的盟军建造厂 GACNST 对应）
+    "PCV",        # 尤里基地车
+    "CMIN",       # 盟军超时空矿车，留 HARV
+    "SMIN",       # 尤里奴隶矿车（YAREFN 的车辆形态），留 HARV
+
+    # ---- 通用基础建筑：每类只留苏军版一套（与 Side=Nod 一致） ----
+    "GAPOWR", "YAPOWR",   # 电厂：留 NAPOWR + NANRCT（核电站）
+    "GAPILE", "YABRCK",   # 兵营：留 NAHAND
+    "GAWEAP", "YAWEAP",   # 军工厂：留 NAWEAP
+    "GAREFN", "YAREFN",   # 精炼厂：留 NAREFN
+    "GATECH", "YATECH",   # 实验室：留 NATECH
+    "GADEPT", "YADEPT",   # 维修厂：留 NADEPT
+    "GAYARD", "YAYARD",   # 船厂：留 NAYARD
+    "GAWALL",             # 盟军围墙：留 NAWALL（GAFWLL 是尤里力场墙，功能不同保留）
+
+    # ---- 雷达 / 空军：原版四个雷达建筑（含空军指挥部）全禁，改用 CHINAAIR 一座 ----
+    "GAAIRC",   # 盟军空军指挥部（无伞兵）
+    "AMRADR",   # 美军空军指挥部（伞兵，仅美国）
+    "NARADR",   # 苏军雷达
+    "NAPSIS",   # 尤里心灵探测器
 }
 
-# 三个阵营各有一套「通用基础建筑」。中国三套全开的话侧边栏会出现
-# 3 个兵营、3 个军工厂、4 个电厂，实际用不上。这里每个类别只留苏军版
-# 一套（与 Side=Nod 一致），其余的不给中国 Owner。
-#   发电站  留 NAPOWR（特斯拉反应堆，基础）+ NANRCT（核电站，升级版）
-#   兵营    留 NAHAND
-#   军工厂  留 NAWEAP
-#   精炼厂  留 NAREFN
-#   雷达    留 NARADR
-#   实验室  留 NATECH
-#   船厂    留 NAYARD
-#   维修厂  留 NADEPT
-DROP_GENERIC = {
-    "GAPOWR", "YAPOWR",          # 盟军电厂、尤里生化反应堆
-    "GAPILE", "YABRCK",          # 盟军兵营、尤里兵营
-    "GAWEAP", "YAWEAP",          # 盟军军工厂、尤里军工厂
-    "GAREFN", "YAREFN",          # 盟军精炼厂、尤里精炼厂
-    "GAAIRC", "NAPSIS",          # 盟军空军指挥部、尤里心灵感应器
-    "GATECH", "YATECH",          # 盟军实验室、尤里实验室
-    "GAYARD", "YAYARD",          # 盟军船厂、尤里船厂
-    "GADEPT",                    # 盟军维修厂
-}
+# 中国专用的空军指挥部：克隆自 AMRADR，但 Owner 只给中国，
+# 同时挂上伞兵（美国版）与侦察机（苏军雷达）两个支援技能。
+CHINA_AIR = "CHINAAIR"
+CHINA_AIR_TEMPLATE = "AMRADR"
+CHINA_AIR_OVERRIDES = OrderedDict([
+    ("UIName", "Name:GAAIRC"),                    # 沿用空军指挥部的图标文字
+    ("Name", "China Airforce Command Headquarters"),
+    ("Image", "GAAIRC"),                          # 美术/图标用 GAAIRC
+    ("Owner", "China"),
+    ("RequiredHouses", "China"),
+    ("AIBasePlanningSide", "1"),                  # 与 Side=Nod 一致
+    ("SuperWeapon", "AmericanParaDropSpecial"),   # 伞兵
+    ("SuperWeapon2", "SpyPlaneSpecial"),          # 侦察机
+])
 
 # 把「本阵营专用生产建筑」换成通用前置组。原版兵种把前置写死成本阵营的
 # 兵营/军工厂（TANY 要 GAPILE、APOC 要 NAWEAP），中国只留一套建筑的话，
@@ -77,6 +99,9 @@ GENERIC_TO_GROUP = {
 # 造不了任何苏军/尤里建筑。用 Ares 的 Prerequisite.Lists 把这一项换成
 # 「任一建造厂即可」。
 CONYARDS = ("GACNST", "NACNST", "YACNST")
+
+# 会去 CHINAAIR 降落的机型：Dock= 必须带上 CHINAAIR，否则飞机没法停靠补给。
+DOCK_AIRCRAFT = ("ORCA", "BEAG")
 
 
 def parse(path):
@@ -103,6 +128,51 @@ def houses(v):
     return [x.strip() for x in (v or "").split(",") if x.strip()]
 
 
+def rewrite_lines(sec):
+    """返回 (Prerequisite 改写行列表, 是否改写, 是否带建造厂备选)。"""
+    prereq = sec.get("Prerequisite", "")
+    toks = [t.strip() for t in prereq.split(",") if t.strip()]
+    new_toks = []
+    for t in toks:
+        nt = GENERIC_TO_GROUP.get(t.upper(), t)
+        if nt not in new_toks:
+            new_toks.append(nt)
+    lines = []
+    if new_toks != toks:
+        lines.append("Prerequisite=" + ",".join(new_toks))
+    yard = next((t for t in new_toks if t.upper() in CONYARDS), None)
+    if yard is None:
+        return lines, new_toks != toks, False
+    alts = []
+    for cy in CONYARDS:
+        if cy == yard.upper():
+            continue
+        alts.append(",".join(cy if t.upper() == yard.upper() else t for t in new_toks))
+    lines.append(f"Prerequisite.Lists={len(alts)}")
+    for i, alt in enumerate(alts, 1):
+        lines.append(f"Prerequisite.List{i}={alt}")
+    return lines, new_toks != toks, True
+
+
+def build_china_air(sections):
+    """克隆 AMRADR 得到中国的空军指挥部段落（键值按原段落顺序，前置留空待改写）。"""
+    tpl = next((s for s in sections if s["__name"] == CHINA_AIR_TEMPLATE), None)
+    if tpl is None:
+        raise SystemExit(f"rulesmd.ini 里找不到模板段落 [{CHINA_AIR_TEMPLATE}]")
+    body = OrderedDict()
+    for k, v in CHINA_AIR_OVERRIDES.items():
+        if k in tpl:
+            body[k] = v
+    for k, v in tpl.items():
+        if k == "__name" or k in body:
+            continue
+        if k in ("ForbiddenHouses", "SuperWeapon2", "Prerequisite"):
+            continue
+        body[k] = v
+    body["Prerequisite"] = tpl.get("Prerequisite", "")
+    return body
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -111,6 +181,7 @@ def main():
     args = ap.parse_args()
 
     sections = parse(args.rules)
+    base_names = {s["__name"] for s in sections}
 
     # OrderedDict 累加，保证同一段落只出现一次。
     # 重复段落会让后一段整体覆盖前一段，是这套改法最容易踩的坑。
@@ -132,22 +203,51 @@ def main():
     # [Sides] 的 Nod 一行必须带上 China，否则国家选择界面按阵营分组时找不到它
     out["Sides"] = ["Nod=Russians,Africans,Confederation,Arabs,China"]
 
-    owner_n = req_n = 0
+    # 中国专用空军指挥部：整段克隆，前置照常改写
+    air = build_china_air(sections)
+    out[CHINA_AIR] = [f"{k}={v}" for k, v in air.items() if k != "Prerequisite"]
+    sections.append({"__name": CHINA_AIR, **air})
+
+    # 新建筑要进 [BuildingTypes] 注册表（原表 1..406，接着排 407）
+    bt = next((s for s in sections if s["__name"] == "BuildingTypes"), None)
+    next_idx = 1
+    if bt:
+        for k in bt:
+            if k.isdigit():
+                next_idx = max(next_idx, int(k) + 1)
+    out["BuildingTypes"] = [f"{next_idx}={CHINA_AIR}"]
+
+    # 通用前置组 RADAR 要把 CHINAAIR 算进去，否则「Prerequisite=RADAR」的
+    # 建筑/飞机对中国全部失效（中国造不了原版那四个雷达建筑）
+    out["General"] = [
+        "PrerequisiteRadar=GAAIRC,NARADR,AMRADR,NAPSIS," + CHINA_AIR,
+    ]
+
+    owner_n = req_n = forbid_n = 0
     conyard_n = 0
     rewrite_n = 0
     for sec in sections:
         name = sec["__name"]
-        if name in ("China", "Countries", "Sides"):
+        if name in ("China", "Countries", "Sides", "General", "BuildingTypes"):
             continue
-        if name in ALIAS_SKIP or name in DROP_GENERIC:
+
+        # 禁止中国建造：把 China 写进 ForbiddenHouses（唯一可靠的闸门）
+        if name in FORBID_CHINA:
+            vals = houses(sec.get("ForbiddenHouses", ""))
+            if "China" not in vals:
+                vals.append("China")
+                out.setdefault(name, []).append("ForbiddenHouses=" + ",".join(vals))
+                forbid_n += 1
             continue
+
+        # 允许中国建造：Owner / RequiredHouses 追加 China
         for key in ("Owner", "RequiredHouses"):
             if key not in sec:
                 continue
             vals = houses(sec[key])
             if not vals or "China" in vals:
                 continue
-            if not (set(vals) & PLAYABLE):
+            if not (set(vals) & PLAYABLE) and name != CHINA_AIR:
                 continue
             out.setdefault(name, []).append(f"{key}={','.join(vals)},China")
             if key == "Owner":
@@ -155,35 +255,24 @@ def main():
             else:
                 req_n += 1
 
-        # 把「本阵营生产建筑」换成通用前置组。
-        # 中国每个类别只留一套建筑，不改这个的话别的阵营的兵造不了。
-        prereq = sec.get("Prerequisite", "")
-        toks = [t.strip() for t in prereq.split(",") if t.strip()]
-        new_toks = []
-        for t in toks:
-            nt = GENERIC_TO_GROUP.get(t.upper(), t)
-            if nt not in new_toks:
-                new_toks.append(nt)
-        if new_toks != toks:
-            out.setdefault(name, []).append("Prerequisite=" + ",".join(new_toks))
+        # 前置改写：本阵营生产建筑 → 通用前置组；建造厂 → 任一建造厂
+        lines, rewrote, has_yard = rewrite_lines(sec)
+        if lines:
+            out.setdefault(name, []).extend(lines)
+        if rewrote:
             rewrite_n += 1
+        if has_yard:
+            conyard_n += 1
 
-        # 建造厂前置改成「任一建造厂即可」。
-        # list0 仍然是 Prerequisite=（上面已改写），另外两座建造厂各生成一条备选列表；
-        # Ares 的语义是「任意一条列表完全满足即可」。
-        yard = next((t for t in new_toks if t.upper() in CONYARDS), None)
-        if yard is None:
+    # 飞机停靠点：ORCA / BEAG 的 Dock= 加上 CHINAAIR
+    for ac in DOCK_AIRCRAFT:
+        if ac not in base_names:
             continue
-        alts = []
-        for cy in CONYARDS:
-            if cy == yard.upper():
-                continue
-            alts.append(",".join(cy if t.upper() == yard.upper() else t for t in new_toks))
-        body = out.setdefault(name, [])
-        body.append(f"Prerequisite.Lists={len(alts)}")
-        for i, alt in enumerate(alts, 1):
-            body.append(f"Prerequisite.List{i}={alt}")
-        conyard_n += 1
+        tpl = next(s for s in sections if s["__name"] == ac)
+        docks = houses(tpl.get("Dock", ""))
+        if CHINA_AIR not in docks:
+            docks.append(CHINA_AIR)
+            out.setdefault(ac, []).append("Dock=" + ",".join(docks))
 
     lines = [
         "; ============================================================",
@@ -206,9 +295,9 @@ def main():
     names = [l for l in lines if l.startswith("[")]
     dups = {n for n in names if names.count(n) > 1}
     print(f"段落数: {len(names)} | 重复段落: {dups or '无'}")
-    print(f"Owner 追加: {owner_n} | RequiredHouses 追加: {req_n}")
+    print(f"Owner 追加: {owner_n} | RequiredHouses 追加: {req_n} | ForbiddenHouses 追加: {forbid_n}")
     print(f"前置改写为通用组: {rewrite_n} | 建造厂前置改写: {conyard_n}")
-    print(f"跳过同名变体: {len(ALIAS_SKIP)} | 去重通用建筑: {len(DROP_GENERIC)}")
+    print(f"新建段落: [{CHINA_AIR}]（模板 {CHINA_AIR_TEMPLATE}）| 注册索引: {next_idx}")
     print(f"写出: {os.path.abspath(args.out)}")
 
 

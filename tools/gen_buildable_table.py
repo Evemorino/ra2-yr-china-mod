@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """生成可交互的可造清单网页（单文件 HTML，无外部依赖）。
 
+判定口径与 audit_china.py 完全一致（引擎真实的 Owner 交集 + ForbiddenHouses
++ 前置链可达性），不是只看 Owner。
+
 用法:
     python gen_buildable_table.py --rules rulesmd.ini --patch ../mod/my-patch.ini \
         --out ../docs/buildable-list.html
@@ -8,39 +11,14 @@
 import argparse
 import json
 import os
-import re
+import sys
 
-PLAYABLE = ["Americans", "Alliance", "French", "Germans", "British",
-            "Africans", "Arabs", "Confederation", "Russians", "YuriCountry"]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import audit_china as A  # noqa: E402
 
-CATEGORY_LISTS = (("InfantryTypes", "步兵"), ("VehicleTypes", "载具"),
-                  ("AircraftTypes", "飞行器"), ("BuildingTypes", "建筑"))
-
+CATEGORY_LISTS = (("INFANTRYTYPES", "步兵"), ("VEHICLETYPES", "载具"),
+                  ("AIRCRAFTTYPES", "飞行器"), ("BUILDINGTYPES", "建筑"))
 ORDER = {"建筑": 0, "防御": 1, "步兵": 2, "载具": 3, "飞行器": 4}
-
-
-def parse(path):
-    secs, cur = [], None
-    with open(path, encoding="utf-8", errors="replace") as f:
-        for line in f:
-            s = line.strip()
-            if not s or s.startswith(";"):
-                continue
-            if s.startswith("["):
-                m = re.match(r"\[([^\]]+)\]", s)
-                if m:
-                    cur = {"__n": m.group(1).strip()}
-                    secs.append(cur)
-                continue
-            if cur is not None and "=" in s:
-                k, v = s.split("=", 1)
-                cur[k.strip()] = v.split(";", 1)[0].strip()
-    return secs
-
-
-def H(v):
-    return [x.strip() for x in (v or "").split(",") if x.strip()]
-
 
 HTML = """<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -73,6 +51,7 @@ tr:hover td{background:#1a1e24}
 .stock{color:#7f8896;font-size:12px}
 .wrap{padding:0 28px 40px}
 .note{margin:16px 28px;padding:12px 16px;background:#1c1f25;border-left:3px solid #4a90e2;border-radius:4px;color:#a8b0bd;font-size:13px}
+.note code{color:#8ec5ff}
 </style></head><body>
 <header>
 <h1>尤里的复仇 · 中国全阵营 —— 可造清单</h1>
@@ -92,7 +71,7 @@ tr:hover td{background:#1a1e24}
 <th style="width:60px">科技级</th><th style="width:70px">造价</th><th style="width:90px">中国</th><th>原版可造国家</th>
 </tr></thead><tbody id="tb"></tbody></table>
 </div>
-<div class="note">说明：科技级 -1 的条目（如各阵营建造厂 GACNST / NACNST / YACNST）不在表内——它们只能靠基地车展开获得，不能直接建造。中国开局拿到的是盟军基地车 AMCV，展开成盟军建造厂后即可建造表内全部条目。<br>通用基础建筑已按类别去重：只留苏军版一套（特斯拉反应堆、核电站、苏军兵营、苏军军工厂、苏军精炼厂、苏军雷达、苏军实验室、苏军船厂、苏军维修厂），兵种前置已改为通用组（<code>BARRACKS</code> / <code>FACTORY</code> / <code>TECH</code> 等），所以一套建筑就能生产三国的兵。<br>同名变体已剔除：工程师只留 <code>SENGINEER</code>、警犬只留 <code>ADOG</code>。</div>
+<div class="note">判定口径与引擎一致：<code>CanBuild</code> 只看 <code>RequiredHouses</code> / <code>ForbiddenHouses</code> / 科技级 / 前置链，<b>不读 <code>Owner=</code></b>；<code>Owner=</code> 只用于判断「产品」与「工厂建筑」的归属有没有交集。所以「不让中国造」靠的是 <code>ForbiddenHouses=...,China</code>，而不是删 <code>Owner</code>。<br>通用基础建筑每类只留苏军版一套：特斯拉反应堆 <code>NAPOWR</code>（+ 核电站 <code>NANRCT</code>）、兵营 <code>NAHAND</code>、军工厂 <code>NAWEAP</code>、精炼厂 <code>NAREFN</code>、实验室 <code>NATECH</code>、船厂 <code>NAYARD</code>、维修厂 <code>NADEPT</code>、围墙 <code>NAWALL</code>；雷达/空军合并为一座中国专用的空军指挥部 <code>CHINAAIR</code>（雷达 + 伞兵 + 侦察机 + 造飞机）。<br>基础单位只留一个：工程师 <code>ENGINEER</code>、警犬 <code>DOG</code>、基地车 <code>AMCV</code>、矿车 <code>HARV</code>。建造厂 <code>GACNST</code> 科技级为 -1，只能靠基地车展开，不在表内。</div>
 <script>
 const ROWS = __DATA__;
 const tb = document.getElementById('tb');
@@ -138,71 +117,45 @@ def main():
     ap.add_argument("--out", default="../docs/buildable-list.html", help="输出 HTML 路径")
     args = ap.parse_args()
 
-    base = parse(args.rules)
-    patch = {s["__n"]: s for s in parse(args.patch)}
-    byname = {s["__n"]: s for s in base}
-
-    # 类型注册表：分类 -> [id...]
-    lists = {}
-    for key, label in CATEGORY_LISTS:
-        ids = []
-        for s in base:
-            if s["__n"] != key:
-                continue
-            for k, v in s.items():
-                if k != "__n":
-                    ids.append(v.upper())
-        lists[label] = ids
-
-    def owner_of(n):
-        return H(patch.get(n, {}).get("Owner", byname[n].get("Owner", "")))
-
-    def req_of(n):
-        return H(patch.get(n, {}).get("RequiredHouses", byname[n].get("RequiredHouses", "")))
-
-    def forb_of(n):
-        return H(byname[n].get("ForbiddenHouses", ""))
-
-    def china_ok(n):
-        own, req, forb = owner_of(n), req_of(n), forb_of(n)
-        if "China" in forb:
-            return False
-        if own and "China" not in own:
-            return False
-        if req and "China" not in req:
-            return False
-        return True
+    A.load(args.rules, args.patch)
+    rl = A.rows()
+    owned = A.reachable(rl)
+    china = {n for _c, n in rl if n in owned}
 
     def stock_ok(n, c):
-        own, req, forb = owner_of(n), req_of(n), forb_of(n)
-        return c in own and (not req or c in req) and c not in forb
+        own = [x.upper() for x in A.owner(n)]
+        req = A.required(n)
+        forb = [x.upper() for x in A.forbidden(n)]
+        if c.upper() not in own:
+            return False
+        if req is not None and c.upper() not in [x.upper() for x in req]:
+            return False
+        if c.upper() in forb:
+            return False
+        return 0 <= A.tl(n) <= 10
 
     rows = []
-    for label, ids in lists.items():
-        for n in ids:
-            sec = byname.get(n)
-            if not sec:
+    for key, label in CATEGORY_LISTS:
+        for n in A.REG[key]:
+            sec = A.sec(n)
+            if not sec or not A.owner(n):
                 continue
-            try:
-                tl = int(sec.get("TechLevel", "-1"))
-            except ValueError:
-                tl = -1
-            if tl < 0 or not owner_of(n):
+            tlv = A.tl(n)
+            if tlv < 0:
                 continue
             if label == "建筑":
-                bc = sec.get("BuildCat", "Resource")
+                bc = sec.get("BUILDCAT", "Resource")
                 cat = "防御" if bc in ("Defense", "Combat") else "建筑"
             else:
                 cat = label
             rows.append({
                 "id": n,
-                "name": sec.get("Name", n),
+                "name": sec.get("NAME", n),
                 "cat": cat,
-                "tl": tl,
-                "cost": sec.get("Cost", ""),
-                # TechLevel 超过 10 的条目（如 LUNR）正常对局里到不了，按不可造算
-                "ok": china_ok(n) and tl <= 10,
-                "stock": [c for c in PLAYABLE if stock_ok(n, c)],
+                "tl": tlv,
+                "cost": sec.get("COST", ""),
+                "ok": n in china,
+                "stock": [c for c in A.PLAYABLE if stock_ok(n, c)],
             })
 
     rows.sort(key=lambda r: (ORDER.get(r["cat"], 9), not r["ok"], int(r["tl"]), r["id"]))
