@@ -270,7 +270,7 @@ vera20k.exe --probe --mod yr-china
 
 ```json
 {
-  "rules_digest": "c557c76e15fa214b80c1a9ac1e82494f559d909009028e7ae95c131135854ebf",
+  "rules_digest": "5b131361ba2928261b99b9631b2193ac3a58bdefe15a2c67c5ffbb579fc267f1",
   "countries": [
     {"index": 14, "name": "China", "label": "中国", "side": 1, "selectable": true}
   ],

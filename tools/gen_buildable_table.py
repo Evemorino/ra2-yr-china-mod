@@ -211,7 +211,7 @@ def main():
     print(f"总条目: {len(rows)} | 中国可造: {ok_n} | 不可造: {len(rows) - ok_n}")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as fh:
+    with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(HTML.replace("__DATA__", json.dumps(rows, ensure_ascii=False)))
     print(f"写出: {os.path.abspath(args.out)}")
 

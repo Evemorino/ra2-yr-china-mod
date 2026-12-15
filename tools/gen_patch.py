@@ -148,7 +148,7 @@ def main():
         lines.append("")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="utf-8") as f:
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
 
     # 自检：段落不得重复
