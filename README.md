@@ -5,7 +5,7 @@
 规则以「薄补丁」形式叠加在原版之上，不修改、不替换任何游戏原文件。
 
 ```
-中国可造 119 项  ←  原版最多 79 项（法国/德国/英国）
+中国可造 104 项  ←  原版最多 79 项（法国/德国/英国）
 ```
 
 | 国家 | 可造条目 |
@@ -14,11 +14,11 @@
 | 法国 / 德国 / 英国 | 79 |
 | 苏俄 / 利比亚 / 伊拉克 / 古巴 | 76 |
 | 尤里 | 72 |
-| **中国** | **119** |
+| **中国** | **104** |
 
-119 就是原版 10 国可造集合的并集（去掉了同名变体，见下文）。
+104 是原版 10 国可造集合的并集，再按类别去掉重复的通用基础建筑、同名变体（见下文）。
 
-分类：建筑 28 / 防御 23 / 步兵 25 / 载具 41 / 飞行器 2。谭雅、火箭飞行兵、英国狙击手、磁暴步兵、天启坦克、光棱坦克、基洛夫空艇、尤里改、心灵控制器、基因突变器全在里面。
+分类：建筑 13 / 防御 23 / 步兵 25 / 载具 41 / 飞行器 2。谭雅、火箭飞行兵、英国狙击手、磁暴步兵、天启坦克、光棱坦克、基洛夫空艇、尤里改、心灵控制器、基因突变器全在里面。
 
 > 统计口径：`TechLevel` 在 1–10 之间（正常对局能造出来的）。`TechLevel=-1` 的建造厂只能靠基地车展开；`TechLevel>10` 的条目（如 `LUNR` 月球兵）到不了，不计入。
 
@@ -32,7 +32,7 @@
 mod/
   mod.ini          [Files] Rules=my-root.ini
   my-root.ini      [#include] 0=rulesmd.ini  1=my-patch.ini
-  my-patch.ini     218 个段落，全部改动都在这里
+  my-patch.ini     203 个段落，全部改动都在这里
   strings.ini      国家中文名
   chinaflag.pcx    国旗
 ```
@@ -81,7 +81,7 @@ Nod=Russians,Africans,Confederation,Arabs,China    ; 不加这行，国家选择
 Owner=British,French,Germans,Americans,Alliance,China
 ```
 
-中性建筑、平民单位、战役专用条目不会被顺手放开——生成脚本只处理 Owner 里出现过原版 10 国的段落。共 215 条 `Owner` + 10 条 `RequiredHouses`（英国狙击手、法国巨炮这类国家专属条目走的是 `RequiredHouses`）。
+中性建筑、平民单位、战役专用条目不会被顺手放开——生成脚本只处理 Owner 里出现过原版 10 国的段落。共 200 条 `Owner` + 10 条 `RequiredHouses`（英国狙击手、法国巨炮这类国家专属条目走的是 `RequiredHouses`）。
 
 ### 4. 建造厂前置要改成「任一建造厂即可」
 
@@ -129,7 +129,34 @@ Prerequisite.List2=POWER,YACNST
 
 `ForbiddenHouses` 是**排除法**：中国是新国家，不在任何一条排除名单里，照常追加 Owner 就会一次拿到 3 个工程师图标、4 个警犬图标。补丁只给中国留苏军版的 `SENGINEER` 和 `ADOG`（与 `Side=Nod` 一致），其余跳过。同理跳过了美国专属的 `AMRADR`（留给通用版 `GAAIRC`）和尤里专属的 `YADEPT`（留给通用版 `GADEPT`）。
 
-### 6. 为什么一个国家能解锁三个阵营
+### 6. 通用基础建筑只留一套
+
+三个阵营各有一套通用基础建筑（电厂、兵营、军工厂、精炼厂、雷达、实验室、船厂、维修厂）。中国三套全开的话侧边栏会出现 3 个兵营、3 个军工厂、4 个电厂，实际用不上。补丁每个类别只给中国留苏军版一套：
+
+| 类别 | 保留 | 移除 |
+|---|---|---|
+| 发电站 | `NAPOWR`（特斯拉反应堆）+ `NANRCT`（核电站） | `GAPOWR`、`YAPOWR` |
+| 兵营 | `NAHAND` | `GAPILE`、`YABRCK` |
+| 军工厂 | `NAWEAP` | `GAWEAP`、`YAWEAP` |
+| 精炼厂 | `NAREFN` | `GAREFN`、`YAREFN` |
+| 雷达 | `NARADR` | `GAAIRC`、`NAPSIS` |
+| 实验室 | `NATECH` | `GATECH`、`YATECH` |
+| 船厂 | `NAYARD` | `GAYARD`、`YAYARD` |
+| 维修厂 | `NADEPT` | `GADEPT` |
+
+只留一套的前提是兵种前置也要改：原版兵种把前置写死成本阵营的生产建筑（`TANY` 要 `GAPILE`、`APOC` 要 `NAWEAP`、`ZEP` 要 `NATECH`）。补丁把它们换成通用组：
+
+```ini
+[TANY]   Prerequisite=BARRACKS,TECH       ; 原 GAPILE,GATECH
+[APOC]   Prerequisite=FACTORY,TECH        ; 原 NAWEAP,NATECH
+[ZEP]    Prerequisite=FACTORY,TECH        ; 原 NAWEAP,NATECH
+```
+
+对原版国家没有影响：它们本来就只拥有自己那一套，组内任一成员即可满足。维修厂和船厂在 `[General]` 里没有对应组，直接指向留下的那一座（`GADEPT` → `NADEPT`、`GAYARD` → `NAYARD`）。
+
+结果：造一套苏军建筑，就能生产三国的全部兵种。
+
+### 7. 为什么一个国家能解锁三个阵营
 
 这是整个方案能成立的关键：原版的通用前置组是「**任一成员即可**」：
 
@@ -194,7 +221,7 @@ ra2-yr-china-mod/
 ├── mod/                        ← 拷进 Mods\ 的就是这个目录
 │   ├── mod.ini
 │   ├── my-root.ini
-│   ├── my-patch.ini            218 段落，自动生成
+│   ├── my-patch.ini            203 段落，自动生成
 │   ├── strings.ini
 │   └── chinaflag.pcx
 ├── tools/
@@ -202,7 +229,7 @@ ra2-yr-china-mod/
 │   ├── count_buildable.py      统计各国可造数量 + 关键条目抽查
 │   └── gen_buildable_table.py  生成可交互清单网页
 ├── docs/
-│   └── buildable-list.html     119 条可造清单，可搜索/筛选
+│   └── buildable-list.html     104 条可造清单，可搜索/筛选
 ├── launch-yr-china.bat
 └── README.md
 ```
@@ -234,9 +261,10 @@ python tools/gen_patch.py --rules ini/rulesmd.ini --out mod/my-patch.ini
 输出：
 
 ```
-段落数: 218 | 重复段落: 无
-Owner 追加: 215 | RequiredHouses 追加: 10
-建造厂前置改写: 48 | 跳过同名变体: 7
+段落数: 203 | 重复段落: 无
+Owner 追加: 200 | RequiredHouses 追加: 10
+前置改写为通用组: 116 | 建造厂前置改写: 33
+跳过同名变体: 7 | 去重通用建筑: 15
 ```
 
 脚本末尾有段落去重自检。**这是这套改法最容易踩的坑**：同一个段落写两次，后一段会整体覆盖前一段，前面的 `Owner=` 就白加了。
@@ -270,7 +298,7 @@ vera20k.exe --probe --mod yr-china
 
 ```json
 {
-  "rules_digest": "5b131361ba2928261b99b9631b2193ac3a58bdefe15a2c67c5ffbb579fc267f1",
+  "rules_digest": "45fca14a844f3c6e998ec01caf9f8f6bc2aa4f5c26c43a77b17968485a292829",
   "countries": [
     {"index": 14, "name": "China", "label": "中国", "side": 1, "selectable": true}
   ],
@@ -290,7 +318,7 @@ vera20k.exe --probe --mod yr-china
 ## 七、已知限制
 
 1. **没有专属美术资源**。中国用的全是原版素材，只是把各国条目开了权限。想要真正的「中国专属兵种」需要自制 SHP/VXL 模型和图标，那是另一个量级的工作。
-2. **建造列表很长**。三个阵营的建筑全开，侧边栏会出现 3 个兵营、3 个电厂、3 个重工、3 个船厂。这是「全阵营」的必然结果，不是 bug。
+2. **中国只保留苏军版通用建筑**。发电站、兵营、军工厂等每类只留一套（见第 6 节）。想要盟军版外观的话改 `tools/gen_patch.py` 里的 `DROP_GENERIC` 即可。
 3. **AI 不会用中国**。遭遇战里 AI 仍是原版 10 国。
 4. **联机需双方装完全相同的 mod**。`rules_digest` 必须逐字节一致，所以别改 `mod/` 里的任何文件。
 5. **国旗尺寸 47×23**，取自「共和国之辉」mod 的原生素材。若显示位置有偏移，替换 `chinaflag.pcx`（8 位 PCX）即可，不用改 ini。
